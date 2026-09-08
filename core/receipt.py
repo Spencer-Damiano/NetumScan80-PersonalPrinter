@@ -17,12 +17,13 @@ Layout (48-char wide, Font A):
     ================================================  BORDER
 """
 
+import sys
 import textwrap
 from datetime import datetime
 from enum import IntEnum
 
 try:
-    from escpos.printer import Win32Raw
+    from escpos import printer as _escpos_printer
     _ESCPOS_AVAILABLE = True
 except ImportError:
     _ESCPOS_AVAILABLE = False
@@ -52,7 +53,7 @@ class Priority(IntEnum):
     THURSDAY = 44
     FRIDAY = 45
     SATURDAY = 46
-    
+
 
     def label(self) -> str:
         return {
@@ -94,6 +95,7 @@ class Receipt:
         description: str,
         priority: int = 0,
         printer_name: str = "POS-80",
+        device_path: str = "/dev/usb/lp0",
     ) -> None:
         if priority not in PRIORITY_LABELS:
             raise ValueError(f"invalid priority {priority!r}")
@@ -102,6 +104,7 @@ class Receipt:
         self.description  = description
         self.priority     = Priority(priority)
         self.printer_name = printer_name
+        self.device_path  = device_path
         self.timestamp    = datetime.now().strftime("%Y-%m-%d  %H:%M")
 
     # ── Internal ──────────────────────────────────────────────────────────────
@@ -143,6 +146,16 @@ class Receipt:
         """Return the receipt as a plain-text string (no printing)."""
         return "\n".join(self._all_lines())
 
+    def _connect(self):
+        """Pick the right python-escpos backend for the current OS.
+
+        Windows uses the Win32Raw spooler; Linux writes ESC/POS straight to
+        the USB character device (e.g. /dev/usb/lp0).
+        """
+        if sys.platform.startswith("win"):
+            return _escpos_printer.Win32Raw(self.printer_name, profile="NT-80-V-UL")
+        return _escpos_printer.File(self.device_path, profile="NT-80-V-UL")
+
     def print(self) -> None:
         """Send the receipt to the thermal printer."""
         if not _ESCPOS_AVAILABLE:
@@ -150,7 +163,7 @@ class Receipt:
                 "python-escpos is not installed — run: pip install python-escpos"
             )
 
-        p = Win32Raw(self.printer_name, profile="NT-80-V-UL")
+        p = self._connect()
 
         p._raw(b"\x1b\x40")          # ESC @    — full printer reset
         p._raw(b"\x1b\x33\x00")      # ESC 3 0  — suppress top feed
