@@ -214,3 +214,7 @@ Tests/today.py
 
 # Local work scripts (not for version control)
 work/
+
+# Google Sheets integration — credentials and sheet ID must never be committed
+service_account.json
+sheet_id.txt

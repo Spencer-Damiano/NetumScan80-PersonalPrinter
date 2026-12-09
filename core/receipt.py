@@ -96,6 +96,7 @@ class Receipt:
         priority: int = 0,
         printer_name: str = "POS-80",
         device_path: str = "/dev/usb/lp0",
+        subtitle: str | None = None,
     ) -> None:
         if priority not in PRIORITY_LABELS:
             raise ValueError(f"invalid priority {priority!r}")
@@ -105,6 +106,7 @@ class Receipt:
         self.priority     = Priority(priority)
         self.printer_name = printer_name
         self.device_path  = device_path
+        self.subtitle     = subtitle
         self.timestamp    = datetime.now().strftime("%Y-%m-%d  %H:%M")
 
     # ── Internal ──────────────────────────────────────────────────────────────
@@ -132,7 +134,7 @@ class Receipt:
             BORDER,
             f"{self.title:^{CHAR_WIDTH}}",
             THIN_BORDER,
-            f"{'PRIORITY: ' + self.priority.label():^{CHAR_WIDTH}}",
+            f"{(self.subtitle if self.subtitle is not None else 'PRIORITY: ' + self.priority.label()):^{CHAR_WIDTH}}",
             BORDER,
             *self._body_lines(),
             BORDER,
