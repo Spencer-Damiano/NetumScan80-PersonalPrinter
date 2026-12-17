@@ -112,7 +112,6 @@ The script reads columns by header name. See the CSV files in the project root f
 | Printed | Script writes today's date here after printing |
 | Finished | Date finished |
 | Sphere | Formula — appended to Project on the receipt (`Project - Sphere`) |
-| Receipt type | `Task` or blank → standard receipt; `List` → checklist receipt (each non-empty line in Task description becomes one bullet item) |
 
 **Projects tab** (`Einstein Board — Task Record - Projects.csv`):
 
