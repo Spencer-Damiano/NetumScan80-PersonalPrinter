@@ -17,11 +17,32 @@ from pathlib import Path
 
 import gspread
 
+from core.checklist_receipt import ChecklistReceipt
 from core.receipt import Receipt
 
 SHEET_TAB    = "Tasks"
 READY_STATUS = "Ready to print"
 PRINTER_NAME = "POS-80"
+
+# Maps the "Receipt type" cell value to a receipt factory.
+# To add a new type, add an entry here.
+_RECEIPT_BUILDERS = {
+    "":     lambda name, desc, sub: Receipt(title=name, description=desc, printer_name=PRINTER_NAME, subtitle=sub),
+    "Task": lambda name, desc, sub: Receipt(title=name, description=desc, printer_name=PRINTER_NAME, subtitle=sub),
+    "List": lambda name, desc, sub: ChecklistReceipt(
+        title=name,
+        tasks=[line.strip() for line in desc.splitlines() if line.strip()],
+        printer_name=PRINTER_NAME,
+        subtitle=sub,
+    ),
+}
+
+
+def _make_receipt(receipt_type: str, task_name: str, task_desc: str, subtitle: str):
+    builder = _RECEIPT_BUILDERS.get(receipt_type)
+    if builder is None:
+        return None
+    return builder(task_name or "(no title)", task_desc, subtitle)
 
 
 def _load_config():
@@ -37,7 +58,7 @@ def _load_config():
 def _parse_sheet(ws):
     """Return (printed_col_1based, ready_rows).
 
-    ready_rows: list of (sheet_row, task_name, task_desc, subtitle)
+    ready_rows: list of (sheet_row, task_name, task_desc, subtitle, receipt_type)
     """
     all_values = ws.get_all_values()
     if len(all_values) < 2:
@@ -53,19 +74,22 @@ def _parse_sheet(ws):
     printed_col = hmap["Printed"] + 1  # gspread uses 1-based indices
 
     def get(row, col):
-        i = hmap[col]
-        return row[i].strip() if i < len(row) else ""
+        i = hmap.get(col, -1)
+        if i < 0 or i >= len(row):
+            return ""
+        return row[i].strip()
 
     result = []
     for sheet_row, row in enumerate(all_values[1:], start=2):
         if get(row, "Status") != READY_STATUS:
             continue
-        task_name = get(row, "Task name")[:48]
-        task_desc = get(row, "Task description")
-        project   = get(row, "Project")
-        sphere    = get(row, "Sphere")
-        subtitle  = (f"{project} - {sphere}" if sphere else project)[:48]
-        result.append((sheet_row, task_name, task_desc, subtitle))
+        task_name    = get(row, "Task name")[:48]
+        task_desc    = get(row, "Task description")
+        project      = get(row, "Project")
+        sphere       = get(row, "Sphere")
+        subtitle     = (f"{project} - {sphere}" if sphere else project)[:48]
+        receipt_type = get(row, "Receipt type")
+        result.append((sheet_row, task_name, task_desc, subtitle, receipt_type))
 
     return printed_col, result
 
@@ -92,25 +116,26 @@ def main():
     print(f"Found {len(rows)} task(s) ready to print.")
     today = date.today().isoformat()
 
-    for sheet_row, task_name, task_desc, subtitle in rows:
-        receipt = Receipt(
-            title=task_name or "(no title)",
-            description=task_desc,
-            printer_name=PRINTER_NAME,
-            subtitle=subtitle,
-        )
+    printed = 0
+    for sheet_row, task_name, task_desc, subtitle, receipt_type in rows:
+        receipt = _make_receipt(receipt_type, task_name, task_desc, subtitle)
+        if receipt is None:
+            print(f"Warning: row {sheet_row} ({task_name!r}) has unknown receipt type {receipt_type!r} — skipped.")
+            continue
 
         if args.dry_run:
-            print(f"\n--- Row {sheet_row}: {task_name!r} ---")
+            label = receipt_type or "Task"
+            print(f"\n--- Row {sheet_row} [{label}]: {task_name!r} ---")
             print(receipt.preview())
         else:
             print(f"Printing row {sheet_row}: {task_name!r} … ", end="", flush=True)
             receipt.print()
             ws.update_cell(sheet_row, printed_col, today)
             print("done.")
+        printed += 1
 
     suffix = "previewed (dry run)" if args.dry_run else "printed and marked."
-    print(f"\n{len(rows)} receipt(s) {suffix}")
+    print(f"\n{printed} receipt(s) {suffix}")
 
 
 if __name__ == "__main__":
